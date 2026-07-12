@@ -5,15 +5,15 @@
 <title>3개년 캘린더</title>
 <style>
   :root{
-    --bg:#0d0d0d;
-    --card:#161616;
-    --border:#2a2a2a;
-    --text:#e8e8e8;
-    --muted:#7a7a7a;
-    --sun:#ff6b6b;
-    --sat:#5b9dff;
-    --today-bg:#ffffff;
-    --today-fg:#000000;
+    --bg:#111214;
+    --card:#1a1b1e;
+    --border:#2c2d31;
+    --text:#c9cbd1;
+    --muted:#6b6d74;
+    --sun:#e8807f;
+    --sat:#6f9ce0;
+    --today-bg:#f2c14e;
+    --today-fg:#1a1b1e;
     --accent:#f2c14e;
   }
   *{box-sizing:border-box;}
@@ -54,45 +54,51 @@
   }
   .year-title{
     text-align:center;
-    font-size:20px;
-    font-weight:700;
-    margin-bottom:12px;
+    font-size:19px;
+    font-weight:600;
+    letter-spacing:0.02em;
+    margin-bottom:14px;
     color:var(--text);
+    opacity:0.85;
   }
-  .year-title.current{ color:var(--accent); }
+  .year-title.current{ color:var(--accent); opacity:1; }
   .months-grid{
     display:grid;
     grid-template-columns:repeat(3,1fr);
-    gap:10px;
+    gap:12px;
   }
   .month{
     background:var(--card);
     border:1px solid var(--border);
     border-radius:10px;
-    padding:8px 6px;
+    padding:10px 6px 12px;
   }
   .month-name{
     text-align:center;
-    font-size:13px;
-    font-weight:600;
-    margin-bottom:6px;
+    font-size:12.5px;
+    font-weight:500;
+    margin-bottom:8px;
     color:var(--muted);
+    letter-spacing:0.03em;
   }
-  .month-name.this-month{ color:var(--accent); }
+  .month-name.this-month{ color:var(--accent); font-weight:600; }
   table{
     width:100%;
-    border-collapse:collapse;
-    font-size:10.5px;
+    border-collapse:separate;
+    border-spacing:0 3px;
+    font-size:11px;
   }
   th{
     color:var(--muted);
     font-weight:400;
-    padding:2px 0;
+    padding:2px 0 6px;
+    opacity:0.75;
   }
   td{
     text-align:center;
-    padding:2px 0;
+    padding:3px 0;
     color:var(--text);
+    font-weight:400;
   }
   .sun{ color:var(--sun); }
   .sat{ color:var(--sat); }
@@ -110,9 +116,9 @@
 <body>
 
 <div class="toolbar">
-  <button onclick="shiftRange(-1)">◀ 이전</button>
+  <button onclick="shiftRange(-1)">◀ 1년 전</button>
   <button class="today-btn" onclick="resetRange()">오늘 기준</button>
-  <button onclick="shiftRange(1)">다음 ▶</button>
+  <button onclick="shiftRange(1)">1년 후 ▶</button>
 </div>
 
 <div id="years" class="years-wrap"></div>
@@ -202,7 +208,7 @@ function render(){
 }
 
 function shiftRange(n){
-  centerOffset += n*3;
+  centerOffset += n;
   render();
 }
 function resetRange(){
