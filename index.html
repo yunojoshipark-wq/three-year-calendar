@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>3개년 캘린더</title>
 <style>
   :root{
@@ -15,6 +16,8 @@
     --today-bg:#f2c14e;
     --today-fg:#1a1b1e;
     --accent:#f2c14e;
+    --gap:24px;
+    --per-view:3;           /* 한 화면에 보이는 연도 수 */
   }
   *{box-sizing:border-box;}
   body{
@@ -42,15 +45,41 @@
   }
   .toolbar button:hover{ background:#222; }
   .toolbar .today-btn{ color:var(--accent); border-color:var(--accent); }
+  .range-label{
+    font-size:13px;
+    color:var(--muted);
+    letter-spacing:0.03em;
+    min-width:90px;
+    text-align:center;
+  }
+
+  /* ── 슬라이드 영역 ── */
   .years-wrap{
     display:flex;
-    gap:24px;
+    gap:var(--gap);
     overflow-x:auto;
-    padding-bottom:10px;
+    overflow-y:hidden;
+    scroll-snap-type:x mandatory;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior-x:contain;
+    padding-bottom:12px;
+    cursor:grab;
+    user-select:none;
+    -webkit-user-select:none;
+    scrollbar-width:thin;
+    scrollbar-color:var(--border) transparent;
+  }
+  .years-wrap::-webkit-scrollbar{ height:6px; }
+  .years-wrap::-webkit-scrollbar-thumb{ background:var(--border); border-radius:3px; }
+  .years-wrap.dragging{
+    cursor:grabbing;
+    scroll-snap-type:none;
+    scroll-behavior:auto;
   }
   .year-block{
-    flex:1 1 0;
-    min-width:300px;
+    flex:0 0 calc((100% - var(--gap) * (var(--per-view) - 1)) / var(--per-view));
+    min-width:0;
+    scroll-snap-align:start;
   }
   .year-title{
     text-align:center;
@@ -108,17 +137,16 @@
     border-radius:50%;
     font-weight:700;
   }
-  @media (max-width:900px){
-    .years-wrap{ flex-direction:column; }
-  }
+  /* 화면 폭에 따라 한 번에 보이는 연도 수 조정 */
+  @media (max-width:1000px){ :root{ --per-view:2; } }
+  @media (max-width:640px){  :root{ --per-view:1; --gap:16px; } body{ padding:14px; } }
 </style>
 </head>
 <body>
 
 <div class="toolbar">
-  <button onclick="shiftRange(-1)">◀ 1년 전</button>
-  <button class="today-btn" onclick="resetRange()">오늘 기준</button>
-  <button onclick="shiftRange(1)">1년 후 ▶</button>
+  <span class="range-label" id="rangeLabel"></span>
+  <button class="today-btn" onclick="goToday(true)">오늘 기준</button>
 </div>
 
 <div id="years" class="years-wrap"></div>
@@ -128,8 +156,14 @@ const DOW = ['일','월','화','수','목','금','토'];
 const now = new Date();
 const REAL_TODAY = { y: now.getFullYear(), m: now.getMonth(), d: now.getDate() };
 
-let centerOffset = 0; // 0 = 이번 연도가 가운데
+const wrap = document.getElementById('years');
+const rangeLabel = document.getElementById('rangeLabel');
 
+const CHUNK = 6;        // 끝에 가까워지면 한 번에 덧붙일 연도 수
+let firstYear = REAL_TODAY.y - CHUNK;
+let lastYear  = REAL_TODAY.y + CHUNK;
+
+/* ───────── 달력 그리기 ───────── */
 function buildMonth(year, month){
   const monthDiv = document.createElement('div');
   monthDiv.className = 'month';
@@ -159,9 +193,7 @@ function buildMonth(year, month){
     const tr = document.createElement('tr');
     for(let col=0; col<7; col++){
       const td = document.createElement('td');
-      if(row===0 && col<firstDay){
-        td.textContent = '';
-      } else if(day>daysInMonth){
+      if((row===0 && col<firstDay) || day>daysInMonth){
         td.textContent = '';
       } else {
         td.textContent = day;
@@ -183,6 +215,7 @@ function buildMonth(year, month){
 function buildYear(year){
   const block = document.createElement('div');
   block.className = 'year-block';
+  block.dataset.year = year;
 
   const title = document.createElement('div');
   title.className = 'year-title' + (year===REAL_TODAY.y ? ' current' : '');
@@ -198,25 +231,132 @@ function buildYear(year){
   return block;
 }
 
-function render(){
-  const wrap = document.getElementById('years');
-  wrap.innerHTML = '';
-  const baseYear = REAL_TODAY.y + centerOffset;
-  for(let i=-1;i<=1;i++){
-    wrap.appendChild(buildYear(baseYear+i));
+/* ───────── 위치 계산 도우미 ───────── */
+function perView(){
+  return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--per-view')) || 1;
+}
+function step(){   // 연도 한 칸 너비 + 간격
+  const b = wrap.firstElementChild;
+  if(!b) return 1;
+  const gap = parseFloat(getComputedStyle(wrap).columnGap) || 0;
+  return b.getBoundingClientRect().width + gap;
+}
+function leftIndex(){ return Math.round(wrap.scrollLeft / step()); }
+function leftYear(){ return firstYear + leftIndex(); }
+
+function scrollToYear(year, smooth){
+  wrap.scrollTo({ left: (year - firstYear) * step(), behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function updateLabel(){
+  const ly = leftYear();
+  const n = perView();
+  rangeLabel.textContent = n === 1 ? `${ly}년` : `${ly} – ${ly + n - 1}`;
+}
+
+/* ───────── 양 끝에 연도 자동 추가 (무한 슬라이드) ───────── */
+function extendIfNeeded(){
+  const s = step();
+  const n = perView();
+  const idx = wrap.scrollLeft / s;
+  const total = lastYear - firstYear + 1;
+
+  if(idx < 2){
+    const keep = wrap.scrollLeft;
+    const frag = document.createDocumentFragment();
+    for(let y = firstYear - CHUNK; y < firstYear; y++) frag.appendChild(buildYear(y));
+    wrap.prepend(frag);
+    firstYear -= CHUNK;
+    wrap.scrollLeft = keep + CHUNK * s;   // 보고 있던 위치 유지
+  }
+  if(idx + n > total - 2){
+    const frag = document.createDocumentFragment();
+    for(let y = lastYear + 1; y <= lastYear + CHUNK; y++) frag.appendChild(buildYear(y));
+    wrap.appendChild(frag);
+    lastYear += CHUNK;
   }
 }
 
-function shiftRange(n){
-  centerOffset += n;
-  render();
+/* ───────── 스크롤 이벤트 ───────── */
+let idleTimer = null;
+wrap.addEventListener('scroll', ()=>{
+  updateLabel();
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(()=>{ if(!drag.active) extendIfNeeded(); }, 150);
+}, { passive:true });
+
+/* ───────── 마우스 드래그로 넘기기 (터치·트랙패드는 기본 동작 사용) ───────── */
+const drag = { active:false, startX:0, startScroll:0, startIdx:0, lastX:0, lastT:0, v:0 };
+
+wrap.addEventListener('pointerdown', e=>{
+  if(e.pointerType !== 'mouse' || e.button !== 0) return;
+  drag.active = true;
+  drag.startX = drag.lastX = e.clientX;
+  drag.startScroll = wrap.scrollLeft;
+  drag.startIdx = leftIndex();
+  drag.lastT = performance.now();
+  drag.v = 0;
+  wrap.classList.add('dragging');
+  wrap.setPointerCapture(e.pointerId);
+});
+wrap.addEventListener('pointermove', e=>{
+  if(!drag.active) return;
+  const t = performance.now();
+  const dt = Math.max(1, t - drag.lastT);
+  drag.v = (e.clientX - drag.lastX) / dt;          // px/ms
+  drag.lastX = e.clientX;
+  drag.lastT = t;
+  wrap.scrollLeft = drag.startScroll - (e.clientX - drag.startX);
+});
+function endDrag(){
+  if(!drag.active) return;
+  drag.active = false;
+  let target = leftIndex();
+  // 빠르게 휙 넘겼으면 한 칸 더 이동
+  if(target === drag.startIdx && Math.abs(drag.v) > 0.3){
+    target += drag.v < 0 ? 1 : -1;
+  }
+  wrap.classList.remove('dragging');
+  wrap.scrollTo({ left: target * step(), behavior:'smooth' });
 }
-function resetRange(){
-  centerOffset = 0;
-  render();
+wrap.addEventListener('pointerup', endDrag);
+wrap.addEventListener('pointercancel', endDrag);
+wrap.addEventListener('lostpointercapture', endDrag);
+
+/* ───────── 키보드 ←/→ ───────── */
+document.addEventListener('keydown', e=>{
+  if(e.key === 'ArrowLeft'){  scrollToYear(leftYear() - 1, true); extendSoon(); }
+  if(e.key === 'ArrowRight'){ scrollToYear(leftYear() + 1, true); extendSoon(); }
+});
+function extendSoon(){ setTimeout(extendIfNeeded, 400); }
+
+/* ───────── 오늘 기준 ───────── */
+function goToday(smooth){
+  const n = perView();
+  const target = REAL_TODAY.y - Math.floor((n - 1) / 2);  // 3칸이면 올해가 가운데
+  scrollToYear(target, smooth);
 }
 
-render();
+/* ───────── 화면 크기 바뀌면 보던 연도 유지 ───────── */
+let resizeYear = null, resizeTimer = null;
+window.addEventListener('resize', ()=>{
+  if(resizeYear === null) resizeYear = leftYear();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(()=>{
+    scrollToYear(resizeYear, false);
+    resizeYear = null;
+    updateLabel();
+  }, 100);
+});
+
+/* ───────── 시작 ───────── */
+(function init(){
+  const frag = document.createDocumentFragment();
+  for(let y = firstYear; y <= lastYear; y++) frag.appendChild(buildYear(y));
+  wrap.appendChild(frag);
+  goToday(false);
+  updateLabel();
+})();
 </script>
 
 </body>
